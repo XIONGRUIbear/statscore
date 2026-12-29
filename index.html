@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>商务统计分析 · 组内互评</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f3f6f6;color:#193a3b;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+  main{width:min(92%,550px);margin:clamp(28px,10vh,110px) auto}
+  header,.line{display:flex;align-items:center;gap:10px}
+  header{font-weight:650;margin:0 0 18px 4px}
+  .line{justify-content:space-between}
+  article{background:white;border:1px solid #dfe8e7;border-radius:22px;padding:clamp(18px,5vw,34px);box-shadow:0 10px 32px #193a3b08}
+  h1{font-size:28px;margin:0}
+  small{color:#11695d;background:#e4f5ed;padding:4px 12px;border-radius:20px}
+  p,footer{color:#597171;font-size:15px;margin:8px 0 24px}
+  footer{text-align:center;font-size:13px;margin:16px 0}
+  input,button,select{font:inherit;border:1px solid #c8d6d5;border-radius:10px;padding:12px;background:white;color:inherit}
+  input,button{width:100%;margin-top:10px}
+  button{background:#096c60;border:none;color:white;font-weight:600;cursor:pointer;margin-top:22px}
+  button:hover{background:#06564d}
+  button:disabled{opacity:.55;cursor:wait}
+  input:focus,select:focus{outline:2px solid #209d89}
+  select{padding:8px;width:112px}
+  #rows label{padding:12px 0;border-top:1px solid #e8eded;font-weight:550}
+  #back{width:auto;padding:4px;background:none;color:#096c60;margin:0;font-size:14px}
+  #error{color:#b43b26;margin-top:12px;font-size:14px}
+  #error:empty{display:none}
+  #demo{color:#845012;background:#fff2d7;border-radius:10px;padding:10px 14px;font-size:14px}
+</style>
+<main>
+  <header>
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#096c60"/>
+      <path d="M9 22v-5m7 5V8" stroke="white" stroke-width="4" stroke-linecap="round"/>
+      <path d="M23 22v-9" stroke="#a5eed0" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    商务统计分析
+  </header>
+  <p id="demo" hidden>本地演示 · 输入“示例”体验流程，评分不会保存。</p>
+  <article>
+    <div class="line"><h1>组内互评</h1><small>满分 10 分</small></div>
+    <form id="login">
+      <p>输入你的姓名，查看需要评分的同组同学。</p>
+      <label>本人姓名<input id="student" placeholder="请输入完整姓名" required maxlength="20" autocomplete="off"></label>
+      <button>开始互评 →</button>
+    </form>
+    <form id="review" hidden>
+      <div class="line"><strong id="identity"></strong><button type="button" id="back">更换姓名</button></div>
+      <p>请为每位组员选择 0–10 分。提交后无法自行修改。</p>
+      <div id="rows"></div>
+      <button>提交评分</button>
+    </form>
+    <section id="done" hidden>
+      <h2 id="success" tabindex="-1">评分已提交，谢谢参与！</h2>
+      <button onclick="location.reload()">返回首页</button>
+    </section>
+    <div id="error" role="alert"></div>
+  </article>
+  <footer>仅评价同组其他同学 · 每人提交一次</footer>
+</main>
+<script>
+  // 发布前只改下面两行，填入 Supabase 项目地址和公开密钥
+  const SUPABASE_URL = "https://lmticztwbivwnxowqzen.supabase.co";
+  const PUBLISHABLE_KEY = "sb_publishable_T2Hf-GhslhPU8HaGYwQI7g_tbl1cFmu";
+
+  const $ = id => document.getElementById(id);
+  const demo = !SUPABASE_URL && !PUBLISHABLE_KEY && location.protocol === "file:";
+  $("demo").hidden = !demo;
+  let student;
+
+  async function request(data) {
+    if (demo) {
+      if (data.p_name !== "示例") throw Error("演示模式请输入“示例”。");
+      return {team:1, peers:["同学甲","同学乙","同学丙"]};
+    }
+    if (!SUPABASE_URL || !PUBLISHABLE_KEY.startsWith("sb_publishable_"))
+      throw Error("网站尚未配置完成，请联系老师。");
+    const res = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/submit_peer_review", {
+      method:"POST", headers:{apikey:PUBLISHABLE_KEY, "Content-Type":"application/json"},
+      body:JSON.stringify(data)
+    });
+    const result = await res.json();
+    if (!res.ok) throw Error(result.code === "P0001" ? result.message : "请求失败，请联系老师检查 Supabase 配置。");
+    return result;
+  }
+
+  $("back").onclick = () => {
+    $("error").textContent = "";
+    $("review").hidden = true;
+    $("login").hidden = false;
+    $("student").select();
+  };
+
+  document.onsubmit = async event => {
+    event.preventDefault();
+    const form = event.target;
+    const data = new FormData(form);
+    const controls = Array.from(form.elements);
+    controls.forEach(el => el.disabled = true);
+    $("error").textContent = "";
+    try {
+      if (form === $("login")) {
+        student = $("student").value.replace(/\s/g, "");
+        if (!student) throw Error("请输入姓名。");
+        const {team, peers} = await request({p_name:student});
+        $("identity").textContent = "第 " + team + " 组 · " + student;
+        $("rows").replaceChildren();
+        for (const peer of peers) {
+          const label = document.createElement("label");
+          label.className = "line";
+          label.textContent = peer;
+          const select = document.createElement("select");
+          select.name = peer;
+          select.required = true;
+          select.add(new Option("请选择", ""));
+          for (let i = 10; i >= 0; i--) select.add(new Option(i + " 分", i));
+          label.append(select);
+          $("rows").append(label);
+        }
+        form.hidden = true;
+        $("review").hidden = false;
+      } else {
+        const scores = {};
+        for (const [name, score] of data) scores[name] = Number(score);
+        await request({p_name:student, p_scores:scores});
+        form.hidden = true;
+        if (demo) $("success").textContent = "演示完成，未保存评分。";
+        $("done").hidden = false;
+        $("success").focus();
+      }
+    } catch (err) {
+      $("error").textContent = err instanceof TypeError ? "连接失败，请检查网络后重试。" : err.message;
+    } finally {
+      controls.forEach(el => el.disabled = false);
+    }
+  };
+</script>
+</html>
